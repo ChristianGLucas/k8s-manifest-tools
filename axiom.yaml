@@ -1,0 +1,199 @@
+name: christiangeorgelucas/k8s-manifest-tools
+version: 0.1.0
+language: typescript
+description: >-
+  Deterministic, Kubernetes-SEMANTIC parsing and inspection of Kubernetes YAML
+  manifests — distinct from generic YAML/JSON conversion (see dataformat-tools):
+  this package understands kind/apiVersion/metadata/spec structure and pulls
+  out exactly what a DevOps agent needs. Split a multi-document manifest, list
+  and fetch resources, and extract container images (the key node for image
+  scanning/inventory, covering containers/initContainers/ephemeralContainers
+  across Pod/Deployment/StatefulSet/DaemonSet/Job/CronJob/ReplicaSet),
+  namespaces, labels, annotations, label selectors (matchLabels +
+  matchExpressions), container + Service ports, environment variables
+  (literal, valueFrom, and envFrom), resource requests/limits, volumes +
+  volumeMounts, referenced ServiceAccounts, workload-kind detection, a
+  resource-kind histogram, and basic structural validation. Wraps js-yaml
+  (MIT) as the SAFE YAML parse layer (CORE_SCHEMA — no code-executing tags
+  exist in js-yaml v4+, bounded further with explicit maxDepth/maxAliases);
+  all Kubernetes-object knowledge on top is this package's own code, not a
+  wrapped Kubernetes client. Manifest text is always caller-supplied — no
+  cluster access, no kubectl, no network, no wall-clock, no randomness.
+  Oversized input or a document count over 500 is rejected as a structured
+  error; a single malformed document never aborts the whole manifest — it is
+  reported with its 0-based document index instead.
+author: Christian George Lucas
+license: MIT
+tags:
+    - kubernetes
+    - k8s
+    - manifest
+    - yaml
+    - devops
+    - deployment
+    - container-image
+    - js-yaml
+    - static-analysis
+    - infrastructure
+nodes:
+    - name: SplitManifest
+      input: Manifest
+      output: SplitManifestResult
+      description: >-
+        Split a multi-document Kubernetes manifest (YAML documents separated
+        by `---`) into its individual documents — each with its own raw YAML
+        text, a 0-based index, and (when it parses as a Kubernetes-shaped
+        resource) its apiVersion/kind/name/namespace. A document that fails
+        to parse or isn't Kubernetes-shaped comes back with parsed=false and
+        parse_error set rather than aborting the split; only a whole-manifest
+        failure (oversized input, over 500 documents) sets the top-level
+        error.
+    - name: ListResources
+      input: Manifest
+      output: ListResourcesResult
+      description: >-
+        List every resource in a manifest as a flat array of its
+        apiVersion/kind/name/namespace, in document order. A document that
+        fails to parse or isn't Kubernetes-shaped is omitted from resources
+        and reported as a DocumentIssue with its document index instead of
+        failing the whole call.
+    - name: GetResource
+      input: ResourceFilterRequest
+      output: GetResourceResult
+      description: >-
+        Find one resource in a manifest by kind + name (required), optionally
+        + namespace to disambiguate, and return its raw YAML document text
+        plus resolved coordinates. If more than one resource matches and no
+        namespace was given, the first match in document order is returned
+        with ambiguous=true rather than guessing silently.
+    - name: ExtractImages
+      input: Manifest
+      output: ExtractImagesResult
+      description: >-
+        Extract every container image referenced across a manifest — from
+        containers, initContainers, AND ephemeralContainers, on every
+        Pod-spec-bearing kind (Pod, Deployment, StatefulSet, DaemonSet, Job,
+        CronJob via its nested jobTemplate, ReplicaSet). The key node for
+        image scanning/inventory: each image is tagged with its owning
+        resource, container name, and container_kind
+        (container/initContainer/ephemeralContainer). Non-workload resources
+        contribute nothing.
+    - name: ExtractNamespaces
+      input: Manifest
+      output: ExtractNamespacesResult
+      description: >-
+        Extract every distinct, non-empty metadata.namespace used anywhere in
+        a manifest, alphabetically sorted. A resource with no namespace set
+        contributes nothing.
+    - name: ExtractLabels
+      input: ResourceFilterRequest
+      output: ExtractLabelsResult
+      description: >-
+        Extract labels from a manifest's resources. With kind/name empty,
+        returns every resource's labels (one entry per resource, even an
+        empty one). With kind + name set (optionally + namespace), returns
+        only that one resource's labels — the single-resource form of the
+        same extraction.
+    - name: ExtractAnnotations
+      input: ResourceFilterRequest
+      output: ExtractAnnotationsResult
+      description: >-
+        Extract annotations from a manifest's resources — the annotation-map
+        counterpart of ExtractLabels, with the same optional kind/name(/
+        namespace) filter: empty returns every resource's annotations, set
+        returns just the one resource's.
+    - name: ExtractSelectors
+      input: Manifest
+      output: ExtractSelectorsResult
+      description: >-
+        Extract every label selector declared on a manifest's resources —
+        Service.spec.selector (a plain map, matchLabels only), and the full
+        LabelSelector form (matchLabels + matchExpressions) on
+        Deployment/StatefulSet/DaemonSet/ReplicaSet/Job's spec.selector,
+        NetworkPolicy's spec.podSelector, and
+        PodDisruptionBudget/PersistentVolumeClaim's spec.selector. A kind with
+        no known selector location, or one that doesn't set it, contributes
+        nothing.
+    - name: ExtractPorts
+      input: Manifest
+      output: ExtractPortsResult
+      description: >-
+        Extract every declared port across a manifest: container ports (name
+        + containerPort + optional hostPort + protocol, default "TCP") from
+        every Pod-spec-bearing resource, AND Service ports (name + port +
+        targetPort as text, since it may be a number or a named port + optional
+        nodePort + protocol) from every Service — one call covering both the
+        workload side and the Service side of what a manifest exposes.
+    - name: ExtractEnvVars
+      input: Manifest
+      output: ExtractEnvVarsResult
+      description: >-
+        Extract every environment variable declared on every container across
+        a manifest — literal env[] entries, env[] entries sourced from
+        valueFrom (configMapKeyRef/secretKeyRef/fieldRef/resourceFieldRef,
+        reported as a flat "kind:source.key" description, never a secret
+        value), and envFrom[] bulk imports (name empty, from_env_from=true,
+        since envFrom imports every key from the referenced ConfigMap/Secret
+        rather than naming one variable).
+    - name: ExtractResourceLimits
+      input: Manifest
+      output: ExtractResourceLimitsResult
+      description: >-
+        Extract every container's resources.requests/limits (cpu + memory)
+        across a manifest, as the raw Kubernetes quantity strings written in
+        the manifest (e.g. "500m", "128Mi") — interpreting the quantity
+        suffix grammar is a separate, well-defined problem this package
+        deliberately does not take on. A missing field comes back as an
+        empty string, not an error.
+    - name: ExtractVolumes
+      input: Manifest
+      output: ExtractVolumesResult
+      description: >-
+        Extract every volume declared on a manifest's Pod-spec-bearing
+        resources (spec[.template].spec.volumes[]) AND every container's
+        mount of one (volumeMounts[]) — the two halves of where a pod's
+        storage/config comes from and how it's wired in. volume_type is the
+        volume source's own distinguishing key (configMap, secret, emptyDir,
+        persistentVolumeClaim, hostPath, projected, downwardAPI, nfs, csi,
+        ...); source_ref is a short reference for the common named sources.
+    - name: ExtractServiceAccounts
+      input: Manifest
+      output: ExtractServiceAccountsResult
+      description: >-
+        Extract the ServiceAccount referenced by each Pod-spec-bearing
+        resource in a manifest (spec[.template].spec.serviceAccountName,
+        falling back to the deprecated serviceAccount alias) plus
+        automountServiceAccountToken when set explicitly. A resource with
+        neither field set is still reported (empty service_account_name —
+        Kubernetes then applies the namespace's "default" ServiceAccount).
+    - name: DetectWorkloadKind
+      input: ResourceFilterRequest
+      output: DetectWorkloadKindResult
+      description: >-
+        Detect whether a manifest's targeted resource (kind + name, required,
+        optionally + namespace to disambiguate) is a Kubernetes WORKLOAD kind
+        (Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob, ReplicaSet) as
+        opposed to a non-workload resource (Service, ConfigMap, Secret,
+        Ingress, ...). For a replica-bearing workload
+        (Deployment/StatefulSet/ReplicaSet) also reports spec.replicas when
+        set.
+    - name: CountResourcesByKind
+      input: Manifest
+      output: CountResourcesByKindResult
+      description: >-
+        Summarize a manifest as a histogram of resource kind -> count,
+        alphabetically sorted, plus the overall total — a quick "what's in
+        this manifest" overview. A document that fails to parse or isn't
+        Kubernetes-shaped is excluded from the counts and reported as a
+        DocumentIssue instead.
+    - name: ValidateManifest
+      input: Manifest
+      output: ValidateManifestResult
+      description: >-
+        Validate a manifest's basic structural requirements: every document
+        must parse as YAML, be a mapping, and set a non-empty apiVersion,
+        kind, and metadata.name. valid is true only when violations is
+        empty; each violation carries the 0-based document_index it applies
+        to. Checks STRUCTURE only — this is not a Kubernetes API schema/
+        OpenAPI validator and does not check whether a kind's spec fields are
+        well-formed for that kind.

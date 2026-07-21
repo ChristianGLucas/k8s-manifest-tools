@@ -1,0 +1,326 @@
+// This file defines the data contracts (messages) for your Axiom package.
+// Every node's --input and --output refers to a message defined here.
+//
+// Run `axiom create message <Name>` to scaffold a new message below.
+// Run `axiom generate` to compile these definitions into language bindings in gen/.
+//
+// DOCUMENTATION
+//   Comments written directly above a message or field declaration are extracted
+//   automatically at publish time and shown in the Axiom registry as documentation.
+//   Write your descriptions there — no separate doc files needed.
+//
+//   Leading comment  (no blank line before the declaration) → registry description ✓
+//   Detached comment (blank line before the declaration)    → ignored by registry  ✗
+//
+// This file is yours to edit. Axiom only appends new message blocks — it never
+// overwrites or removes content you have written.
+
+syntax = "proto3";
+
+package christiangeorgelucas.k8s_manifest_tools;
+
+// A raw Kubernetes YAML manifest as caller-supplied text — one or more
+// `---`-separated documents. Text only; never a URL, file path, or cluster
+// reference (this package never touches a cluster or the network).
+message Manifest {
+  string yaml = 1;
+}
+
+// A single Kubernetes resource, targeted by kind + name (+ optional
+// namespace for namespaced resources), within a caller-supplied manifest.
+// kind and name are required on GetResource/DetectWorkloadKind; on
+// ExtractLabels/ExtractAnnotations they are optional filters (empty = every
+// resource in the manifest).
+message ResourceFilterRequest {
+  string yaml = 1;
+  string kind = 2;
+  string name = 3;
+  string namespace = 4;
+}
+
+// Identifies one Kubernetes resource by its four standard coordinates.
+message ResourceRef {
+  string api_version = 1;
+  string kind = 2;
+  string name = 3;
+  // Empty for cluster-scoped resources (e.g. Namespace, ClusterRole, Node).
+  string namespace = 4;
+}
+
+// A structural or parse problem tied to one document in a multi-document
+// manifest, identified by its 0-based position among the manifest's
+// non-empty `---`-separated documents — never a crash, always a value.
+message DocumentIssue {
+  int32 document_index = 1;
+  string message = 2;
+}
+
+// A generic string key/value pair — used for both labels and annotations,
+// which share the same map[string]string shape in the Kubernetes API.
+message KeyValue {
+  string key = 1;
+  string value = 2;
+}
+
+// One document out of a split multi-document manifest, whether or not it
+// parsed as a valid Kubernetes resource.
+message ManifestDocument {
+  int32 index = 1;
+  string yaml = 2;
+  bool parsed = 3;
+  string parse_error = 4;
+  // Populated only when parsed is true.
+  ResourceRef resource = 5;
+}
+
+message SplitManifestResult {
+  repeated ManifestDocument documents = 1;
+  // Set only for a hard, whole-input failure (oversized input, too many
+  // documents) — never for a single malformed document, which is reported
+  // per-document above instead.
+  string error = 2;
+}
+
+message ListResourcesResult {
+  repeated ResourceRef resources = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+message GetResourceResult {
+  bool found = 1;
+  string yaml = 2;
+  ResourceRef resource = 3;
+  // True when more than one resource matched kind + name (+ namespace, if
+  // given) and the FIRST match in document order was returned — pass
+  // namespace to disambiguate.
+  bool ambiguous = 4;
+  string error = 5;
+}
+
+// One container image reference found under a Pod-spec-bearing resource
+// (Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob, ReplicaSet).
+message ContainerImage {
+  ResourceRef resource = 1;
+  string container_name = 2;
+  string image = 3;
+  // "container" | "initContainer" | "ephemeralContainer"
+  string container_kind = 4;
+}
+
+message ExtractImagesResult {
+  repeated ContainerImage images = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+message ExtractNamespacesResult {
+  // Distinct, non-empty metadata.namespace values, alphabetically sorted.
+  repeated string namespaces = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+message ResourceLabels {
+  ResourceRef resource = 1;
+  repeated KeyValue labels = 2;
+}
+
+message ExtractLabelsResult {
+  repeated ResourceLabels resources = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+message ResourceAnnotations {
+  ResourceRef resource = 1;
+  repeated KeyValue annotations = 2;
+}
+
+message ExtractAnnotationsResult {
+  repeated ResourceAnnotations resources = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+// One `key Operator [values]` entry from a Kubernetes LabelSelector's
+// matchExpressions (e.g. "In", "NotIn", "Exists", "DoesNotExist").
+message MatchExpression {
+  string key = 1;
+  string operator = 2;
+  repeated string values = 3;
+}
+
+// A label selector found on a resource — Service.spec.selector (plain map,
+// match_labels only), or a full LabelSelector (matchLabels +
+// matchExpressions) on Deployment/StatefulSet/DaemonSet/ReplicaSet/Job's
+// spec.selector, NetworkPolicy's spec.podSelector,
+// PodDisruptionBudget/PersistentVolumeClaim's spec.selector.
+message ResourceSelector {
+  ResourceRef resource = 1;
+  string selector_path = 2;
+  repeated KeyValue match_labels = 3;
+  repeated MatchExpression match_expressions = 4;
+}
+
+message ExtractSelectorsResult {
+  repeated ResourceSelector selectors = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+// A container port declaration (Pod-spec container.ports[]).
+message ContainerPortInfo {
+  ResourceRef resource = 1;
+  string container_name = 2;
+  string port_name = 3;
+  int32 container_port = 4;
+  int32 host_port = 5;
+  bool host_port_specified = 6;
+  string protocol = 7;
+}
+
+// A Service port declaration (Service.spec.ports[]).
+message ServicePortInfo {
+  ResourceRef resource = 1;
+  string port_name = 2;
+  int32 port = 3;
+  // targetPort may be a container port number OR a named container port —
+  // kept as text either way.
+  string target_port = 4;
+  int32 node_port = 5;
+  bool node_port_specified = 6;
+  string protocol = 7;
+}
+
+message ExtractPortsResult {
+  repeated ContainerPortInfo container_ports = 1;
+  repeated ServicePortInfo service_ports = 2;
+  repeated DocumentIssue issues = 3;
+  string error = 4;
+}
+
+// One environment variable declared on a container, whether a literal
+// value or a valueFrom/envFrom reference.
+message EnvVarInfo {
+  ResourceRef resource = 1;
+  string container_name = 2;
+  bool init_container = 3;
+  // Empty when from_env_from is true (envFrom imports every key from the
+  // referenced ConfigMap/Secret, not one named variable).
+  string name = 4;
+  string value = 5;
+  // Non-empty description of a valueFrom/envFrom source, e.g.
+  // "configMapKeyRef:app-config.LOG_LEVEL", "secretKeyRef:db-creds.PASSWORD",
+  // "fieldRef:metadata.name", "resourceFieldRef:limits.cpu",
+  // "envFrom.configMapRef:app-config". Empty when value is a literal.
+  string value_from = 6;
+  bool from_env_from = 7;
+}
+
+message ExtractEnvVarsResult {
+  repeated EnvVarInfo env_vars = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+// A container's resources.requests/limits — kept as the raw Kubernetes
+// quantity strings (e.g. "500m", "128Mi") rather than parsed/normalized,
+// since interpreting the binary/decimal quantity suffix grammar is its own
+// well-defined problem this package does not take on.
+message ContainerResources {
+  ResourceRef resource = 1;
+  string container_name = 2;
+  bool init_container = 3;
+  string cpu_request = 4;
+  string memory_request = 5;
+  string cpu_limit = 6;
+  string memory_limit = 7;
+}
+
+message ExtractResourceLimitsResult {
+  repeated ContainerResources containers = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+// A volume declared in a Pod spec's volumes[].
+message VolumeInfo {
+  ResourceRef resource = 1;
+  string name = 2;
+  // The volume source's own key, e.g. "configMap", "secret", "emptyDir",
+  // "persistentVolumeClaim", "hostPath", "projected", "downwardAPI", "nfs",
+  // "csi" — whichever single key the volume object contains.
+  string volume_type = 3;
+  // A short human-readable reference for the source, e.g. a ConfigMap/
+  // Secret/PVC name, or a hostPath path. Empty when the source carries no
+  // single natural identifier (e.g. downwardAPI, projected).
+  string source_ref = 4;
+}
+
+// A container's mount of a named volume (Pod spec container.volumeMounts[]).
+message VolumeMountInfo {
+  ResourceRef resource = 1;
+  string container_name = 2;
+  bool init_container = 3;
+  string volume_name = 4;
+  string mount_path = 5;
+  bool read_only = 6;
+  string sub_path = 7;
+}
+
+message ExtractVolumesResult {
+  repeated VolumeInfo volumes = 1;
+  repeated VolumeMountInfo volume_mounts = 2;
+  repeated DocumentIssue issues = 3;
+  string error = 4;
+}
+
+// A ServiceAccount reference from a Pod-spec-bearing resource's
+// spec[.template].spec.serviceAccountName (or the deprecated
+// serviceAccount alias) plus automountServiceAccountToken, if set.
+message ServiceAccountRef {
+  ResourceRef resource = 1;
+  string service_account_name = 2;
+  bool automount_service_account_token = 3;
+  bool automount_specified = 4;
+}
+
+message ExtractServiceAccountsResult {
+  repeated ServiceAccountRef refs = 1;
+  repeated DocumentIssue issues = 2;
+  string error = 3;
+}
+
+message DetectWorkloadKindResult {
+  bool found = 1;
+  ResourceRef resource = 2;
+  bool is_workload = 3;
+  // "Pod" | "Deployment" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob" |
+  // "ReplicaSet" when is_workload is true; "" otherwise.
+  string workload_category = 4;
+  int32 replicas = 5;
+  bool replicas_specified = 6;
+  string error = 7;
+}
+
+// One (kind -> count) entry in a manifest's resource-kind histogram.
+message KindCount {
+  string kind = 1;
+  int32 count = 2;
+}
+
+message CountResourcesByKindResult {
+  repeated KindCount counts = 1;
+  int32 total = 2;
+  repeated DocumentIssue issues = 3;
+  string error = 4;
+}
+
+message ValidateManifestResult {
+  // True only when violations is empty.
+  bool valid = 1;
+  repeated DocumentIssue violations = 2;
+  int32 document_count = 3;
+  string error = 4;
+}
