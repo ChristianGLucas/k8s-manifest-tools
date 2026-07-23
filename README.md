@@ -1,7 +1,7 @@
 # k8s-manifest-tools
 
 Deterministic, **Kubernetes-semantic** parsing and inspection of Kubernetes YAML
-manifests — built for the [Axiom](https://axiom.co) marketplace, handle
+manifests — built for the [Axiom](https://axiomide.com) marketplace, handle
 `christiangeorgelucas`.
 
 This is deliberately distinct from generic YAML/JSON conversion (see
