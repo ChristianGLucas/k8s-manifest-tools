@@ -26,42 +26,16 @@
 
 import * as yaml from 'js-yaml';
 
-/** Ceiling for a whole manifest's raw text (Manifest.yaml /
- * ResourceFilterRequest.yaml). 3 MB — comfortably under the ~4 MiB Axiom
- * transport cap even after this text is echoed back in an output field
- * (e.g. GetResource's yaml), and far beyond any real Kubernetes manifest
- * (a very large Helm-rendered bundle is typically well under 1 MB). */
-export const MAX_YAML_BYTES = 3_000_000;
-
-/** Ceiling on the number of `---`-separated documents a manifest may
- * contain. Bounds per-document work (each document is independently
- * parsed and walked) even when the whole manifest is comfortably under
- * MAX_YAML_BYTES — a manifest of many tiny documents is a distinct cost
- * axis from raw byte size. 500 is well beyond any real GitOps bundle
- * (a full application-of-apps manifest set is typically tens to low
- * hundreds of documents). */
-export const MAX_DOCUMENTS = 500;
-
 /** js-yaml's own collection-nesting-depth bound (does not count aliases).
- * Kubernetes objects rarely nest more than ~10-15 levels; 100 is generous
- * headroom while still bounding pathological input. */
+ * This guards against a genuine JS call-stack overflow from a pathologically
+ * deeply-nested document (js-yaml's parser is recursive-descent) — not a
+ * memory/DoS ceiling — so it stays even though size/resource limits are
+ * otherwise the platform's job. Kubernetes objects rarely nest more than
+ * ~10-15 levels; 100 is generous headroom while still bounding a stack
+ * blowup. */
 export const MAX_YAML_DEPTH = 100;
 
-/** js-yaml's own per-document alias-node ceiling — bounds "billion laughs"-
- * style alias amplification. Real Kubernetes manifests essentially never
- * use YAML anchors/aliases at all; 200 is generous headroom for the rare
- * legitimate use (e.g. a shared env-var block anchor) while bounding
- * pathological expansion. */
-export const MAX_YAML_ALIASES = 200;
-
 export class BoundsError extends Error {}
-
-/** Rejects oversized input (by UTF-8 byte length, not JS string length). */
-export function checkBytes(value: string, field: string, max: number): void {
-  if (Buffer.byteLength(value, 'utf8') > max) {
-    throw new BoundsError(`${field} exceeds ${max} bytes`);
-  }
-}
 
 /** Turns a caught value into a stable error message. */
 export function errorMessage(e: unknown, context: string): string {
@@ -94,10 +68,8 @@ export interface RawDocument {
 /** Splits a manifest's raw text into its constituent `---`-separated
  * documents, dropping purely empty/whitespace segments (a leading or
  * trailing bare `---`, or a fully blank manifest) rather than treating them
- * as documents — matching how `kubectl apply -f` treats them as no-ops.
- * Applies MAX_YAML_BYTES first, then MAX_DOCUMENTS on the resulting list. */
-export function splitDocuments(text: string, field = 'yaml'): RawDocument[] {
-  checkBytes(text, field, MAX_YAML_BYTES);
+ * as documents — matching how `kubectl apply -f` treats them as no-ops. */
+export function splitDocuments(text: string): RawDocument[] {
   const normalized = text.replace(/\r\n/g, '\n');
   const parts = normalized.split(DOC_SEPARATOR);
   const docs: RawDocument[] = [];
@@ -105,9 +77,6 @@ export function splitDocuments(text: string, field = 'yaml'): RawDocument[] {
     const trimmed = part.trim();
     if (trimmed.length === 0) continue;
     docs.push({ index: docs.length, raw: trimmed });
-  }
-  if (docs.length > MAX_DOCUMENTS) {
-    throw new BoundsError(`manifest contains more than ${MAX_DOCUMENTS} documents`);
   }
   return docs;
 }
@@ -129,7 +98,6 @@ export function parseOneDocument(doc: RawDocument): ParsedDocument {
   try {
     const data = yaml.load(doc.raw, {
       maxDepth: MAX_YAML_DEPTH,
-      maxAliases: MAX_YAML_ALIASES,
     });
     return { ...doc, data, parseError: null };
   } catch (e) {
@@ -137,12 +105,11 @@ export function parseOneDocument(doc: RawDocument): ParsedDocument {
   }
 }
 
-/** Splits + parses a whole manifest. Throws BoundsError only for a
- * whole-input failure (oversized text, too many documents) — a malformed
- * individual document is captured per-document in the returned array's
- * `parseError`, never thrown. */
-export function parseManifest(text: string, field = 'yaml'): ParsedDocument[] {
-  return splitDocuments(text, field).map(parseOneDocument);
+/** Splits + parses a whole manifest. A malformed individual document is
+ * captured per-document in the returned array's `parseError`, never
+ * thrown. */
+export function parseManifest(text: string): ParsedDocument[] {
+  return splitDocuments(text).map(parseOneDocument);
 }
 
 // ---------------------------------------------------------------------------

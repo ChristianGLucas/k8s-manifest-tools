@@ -1,5 +1,5 @@
 name: christiangeorgelucas/k8s-manifest-tools
-version: 0.1.0
+version: 0.1.1
 language: typescript
 description: >-
   Deterministic, Kubernetes-SEMANTIC parsing and inspection of Kubernetes YAML
