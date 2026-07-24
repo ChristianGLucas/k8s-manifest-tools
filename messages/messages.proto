@@ -75,9 +75,8 @@ message ManifestDocument {
 
 message SplitManifestResult {
   repeated ManifestDocument documents = 1;
-  // Set only for a hard, whole-input failure (oversized input, too many
-  // documents) — never for a single malformed document, which is reported
-  // per-document above instead.
+  // Set only for a hard, whole-input failure — never for a single malformed
+  // document, which is reported per-document above instead.
   string error = 2;
 }
 

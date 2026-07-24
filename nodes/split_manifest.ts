@@ -10,8 +10,7 @@ import { parseManifest, toRefFields, looksLikeResource, errorMessage, BoundsErro
  * apiVersion/kind/name/namespace. A document that fails to parse, or parses
  * to something that isn't Kubernetes-shaped (e.g. a bare scalar), still
  * comes back with parsed=false and parse_error set, rather than aborting
- * the whole split — only a whole-manifest failure (oversized input, too
- * many documents) sets the top-level error.
+ * the whole split — only a whole-manifest failure sets the top-level error.
  *
  * @param ax - Platform context: ax.log for logging, ax.secrets for secrets.
  */
